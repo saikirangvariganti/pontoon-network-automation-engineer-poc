@@ -1,0 +1,63 @@
+---
+# Ansible role: fortigate-policy
+# Manages FortiGate firewall policies via fortios_* modules
+# Policy definitions loaded from NetBox or host_vars
+
+- name: Ensure FortiGate connection vars are set
+  ansible.builtin.assert:
+    that:
+      - ansible_host is defined
+      - fortios_access_token is defined or (fortios_username is defined and fortios_password is defined)
+    fail_msg: "FortiGate connection variables must be set"
+
+- name: Configure address objects
+  fortinet.fortios.fortios_firewall_address:
+    vdom: "{{ vdom | default('root') }}"
+    state: present
+    firewall_address:
+      name: "{{ item.name }}"
+      type: "{{ item.type | default('ipmask') }}"
+      subnet: "{{ item.subnet | default(omit) }}"
+      fqdn: "{{ item.fqdn | default(omit) }}"
+      comment: "Managed by Ansible — source: NetBox"
+  loop: "{{ fortigate_address_objects | default([]) }}"
+
+- name: Configure address groups
+  fortinet.fortios.fortios_firewall_addrgrp:
+    vdom: "{{ vdom | default('root') }}"
+    state: present
+    firewall_addrgrp:
+      name: "{{ item.name }}"
+      member: "{{ item.members | map(attribute='name') | map('community.general.dict_kv', 'name') | list }}"
+      comment: "Managed by Ansible"
+  loop: "{{ fortigate_address_groups | default([]) }}"
+
+- name: Apply firewall policies
+  fortinet.fortios.fortios_firewall_policy:
+    vdom: "{{ vdom | default('root') }}"
+    state: present
+    firewall_policy:
+      policyid: "{{ item.policyid }}"
+      name: "{{ item.name }}"
+      srcintf: "{{ item.srcintf | map(attribute='name') | map('community.general.dict_kv', 'name') | list }}"
+      dstintf: "{{ item.dstintf | map(attribute='name') | map('community.general.dict_kv', 'name') | list }}"
+      srcaddr: "{{ item.srcaddr | map(attribute='name') | map('community.general.dict_kv', 'name') | list }}"
+      dstaddr: "{{ item.dstaddr | map(attribute='name') | map('community.general.dict_kv', 'name') | list }}"
+      action: "{{ item.action | default('accept') }}"
+      schedule: "always"
+      service: "{{ item.service | map(attribute='name') | map('community.general.dict_kv', 'name') | list }}"
+      logtraffic: "{{ item.logtraffic | default('utm') }}"
+      comments: "Managed by Ansible — do not edit manually"
+  loop: "{{ fortigate_policies | default([]) }}"
+
+- name: Get policy list for audit
+  fortinet.fortios.fortios_monitor_router_policy:
+    vdom: "{{ vdom | default('root') }}"
+    selector: firewall_policy_list
+  register: policy_list
+  changed_when: false
+
+- name: Report policy count
+  ansible.builtin.debug:
+    msg: "FortiGate policy configuration complete. {{ policy_list.meta.results | length }} policies active."
+  when: policy_list is defined and policy_list.meta is defined

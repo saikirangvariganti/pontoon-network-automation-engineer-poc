@@ -1,0 +1,26 @@
+# NetDevOps Automation POC — Python dependencies
+
+# Ansible collections (install via: ansible-galaxy collection install -r requirements.yml)
+ansible>=8.0.0
+ansible-lint>=6.22.0
+
+# NetBox REST API inventory
+# (stdlib only: urllib, json, os — no extra deps)
+
+# Netconf drift detection
+ncclient>=0.6.15
+
+# Batfish pre-change network model validation
+pybatfish>=2024.1.0
+pandas>=2.0.0
+
+# Jinja2 template rendering (also pulled in by Ansible)
+jinja2>=3.1.0
+netaddr>=0.9.0
+
+# Testing
+pytest>=7.4.0
+pytest-mock>=3.12.0
+
+# Linting / CI
+yamllint>=1.33.0

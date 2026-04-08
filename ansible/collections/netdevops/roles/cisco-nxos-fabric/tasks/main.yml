@@ -1,0 +1,70 @@
+---
+# Ansible role: cisco-nxos-fabric
+# Provisions VLANs, VRFs, BGP peers, and ACLs on Cisco NX-OS switches
+# from NetBox Source of Truth data (passed as host_vars)
+
+- name: Validate required variables
+  ansible.builtin.assert:
+    that:
+      - vlans is defined
+      - vrfs is defined
+    fail_msg: "vlans and vrfs must be defined (load from NetBox inventory)"
+
+- name: Configure VLANs
+  cisco.nxos.nxos_vlans:
+    config:
+      - vlan_id: "{{ item.vlan_id }}"
+        name: "{{ item.name }}"
+        state: active
+    state: replaced
+  loop: "{{ vlans }}"
+  notify: save nxos config
+
+- name: Configure VRFs
+  cisco.nxos.nxos_vrf:
+    name: "{{ item.name }}"
+    vni: "{{ item.vni | default(omit) }}"
+    rd: "{{ item.rd | default(omit) }}"
+    state: present
+  loop: "{{ vrfs }}"
+  notify: save nxos config
+
+- name: Configure SVI interfaces (layer 3 VLAN interfaces)
+  cisco.nxos.nxos_interfaces:
+    config:
+      - name: "Vlan{{ item.vlan_id }}"
+        description: "{{ item.name }} — managed by Ansible"
+        enabled: true
+    state: merged
+  loop: "{{ vlans | selectattr('ip_prefix', 'defined') | list }}"
+
+- name: Configure BGP (eBGP peers from NetBox)
+  cisco.nxos.nxos_bgp_global:
+    config:
+      as_number: "{{ local_asn }}"
+      router_id: "{{ ansible_host }}"
+      neighbors:
+        - neighbor_address: "{{ item.peer_ip }}"
+          remote_as: "{{ item.peer_asn }}"
+          description: "{{ item.description | default('BGP peer') }}"
+    state: merged
+  loop: "{{ bgp_peers | default([]) }}"
+  when: bgp_peers is defined and bgp_peers | length > 0
+
+- name: Configure ACLs from templates
+  cisco.nxos.nxos_acls:
+    config: "{{ lookup('template', 'nxos_acl.j2') | from_yaml }}"
+    state: replaced
+  when: acl_policies is defined and acl_policies | length > 0
+
+- name: Verify VLAN state post-change
+  cisco.nxos.nxos_vlans:
+    state: gathered
+  register: post_change_vlans
+
+- name: Assert all intended VLANs are active
+  ansible.builtin.assert:
+    that:
+      - post_change_vlans.gathered | selectattr('vlan_id', 'equalto', item.vlan_id) | list | length == 1
+    fail_msg: "VLAN {{ item.vlan_id }} ({{ item.name }}) not found in post-change state"
+  loop: "{{ vlans }}"

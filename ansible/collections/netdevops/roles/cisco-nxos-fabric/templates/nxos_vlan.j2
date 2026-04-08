@@ -1,0 +1,16 @@
+{# Jinja2 template — Cisco NX-OS VLAN configuration block
+   Rendered from NetBox VLAN data for structured config generation #}
+{% for vlan in vlans %}
+vlan {{ vlan.vlan_id }}
+  name {{ vlan.name | replace(' ', '_') }}
+  state active
+{% if vlan.ip_prefix is defined %}
+interface Vlan{{ vlan.vlan_id }}
+  description {{ vlan.name }} - {{ vlan.ip_prefix }}
+  no shutdown
+  {% if vlan.vrf is defined %}
+  vrf member {{ vlan.vrf }}
+  {% endif %}
+  ip address {{ vlan.ip_prefix | ipaddr('1') | ipaddr('address') }}/{{ vlan.ip_prefix | ipaddr('prefix') }}
+{% endif %}
+{% endfor %}
